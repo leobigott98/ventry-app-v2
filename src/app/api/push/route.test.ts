@@ -2,12 +2,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { POST } from "@/app/api/push/route";
+import { GET, POST } from "@/app/api/push/route";
 import { POST as worker } from "@/app/api/push/worker/route";
 
-const mocks = vi.hoisted(() => ({ context: vi.fn(), rpc: vi.fn(), deliver: vi.fn() }));
+const mocks = vi.hoisted(() => ({ context: vi.fn(), rpc: vi.fn(), from: vi.fn(), deliver: vi.fn() }));
 vi.mock("@/lib/auth/api", () => ({ requireApiCommunityContext: mocks.context }));
-vi.mock("@/lib/supabase/server", () => ({ createServerSupabaseClient: () => ({ rpc: mocks.rpc }) }));
+vi.mock("@/lib/supabase/server", () => ({ createServerSupabaseClient: () => ({ rpc: mocks.rpc, from: mocks.from }) }));
 vi.mock("@/lib/push/server", () => ({
   allowedPushEndpoint: () => true,
   getPushConfiguration: () => ({ publicKey: "test-key" }),
@@ -26,6 +26,15 @@ function request(body: object, from = origin) {
 beforeEach(() => vi.resetAllMocks());
 
 describe("Push endpoints", () => {
+  it("identifies an environment without the push schema before prompting for a device", async () => {
+    mocks.context.mockResolvedValue({ context: { community: { id: "own-community" } } });
+    mocks.from.mockReturnValue({ select: () => ({ eq: async () => ({ error: { code: "PGRST205" } }) }) });
+    const response = await GET(new NextRequest(origin + "/api/push"));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "El servidor aún no tiene habilitado el registro de avisos." });
+    expect(mocks.from).toHaveBeenCalledWith("push_preferences");
+  });
+
   it("requires same origin and a validated membership before writing", async () => {
     expect((await POST(request({ action: "test", installationId }, "https://elsewhere.example"))).status).toBe(403);
     expect(mocks.context).not.toHaveBeenCalled();
@@ -52,6 +61,16 @@ describe("Push endpoints", () => {
     mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: "22023" } });
     expect((await POST(request({ action: "test", installationId }))).status).toBe(409);
     expect(mocks.deliver).not.toHaveBeenCalled();
+  });
+
+  it("explains when a saved test cannot reach the delivery service", async () => {
+    mocks.context.mockResolvedValue({ context: { community: { id: "own-community" } }, sessionUser: { role: "resident" } });
+    mocks.rpc.mockResolvedValueOnce({ data: "own-test", error: null });
+    mocks.deliver.mockRejectedValueOnce(new Error("private connection error"));
+
+    const response = await POST(request({ action: "test", installationId }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "La prueba se guardó, pero el servicio de envío no está disponible en este momento." });
   });
 
   it("requires the worker secret before draining the common queue", async () => {

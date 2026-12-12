@@ -3,8 +3,8 @@
 import { useEffect } from "react";
 
 import {
-  clearBrowserPush, enableDevicePush, readPushDevice, readPushSettings, rememberPushDevice,
-  supportsPush, updatePushSettings,
+  clearBrowserPush, prepareDevicePush, readPushDevice, readPushSettings, rememberPushDevice,
+  saveDevicePush, supportsPush, updatePushSettings,
 } from "@/lib/push/browser";
 
 export function PushDeviceMaintenance({ owner }: { owner: string }) {
@@ -30,9 +30,13 @@ export function PushDeviceMaintenance({ owner }: { owner: string }) {
       }
 
       const settings = await readPushSettings(device.id);
-      if (!cancelled && settings.publicKey && (settings.deviceStatus === "active" || settings.deviceStatus === "expired")) {
-        // On browsers that require a fresh gesture, the settings screen offers manual reactivation.
-        await enableDevicePush(device, settings.publicKey, settings.deviceStatus === "expired");
+      if (cancelled || !settings.publicKey || settings.deviceStatus !== "active") return;
+      const prepared = await prepareDevicePush(settings.publicKey);
+      // Reconcile existing subscriptions without attempting to create one outside a tap.
+      const current = readPushDevice();
+      if (!cancelled && current?.id === device.id && current.owner === owner &&
+          prepared.subscription && prepared.matchesKey) {
+        await saveDevicePush(device, settings.publicKey, prepared.subscription);
       }
     }
     const check = () => { void reconcile().catch(() => undefined); };

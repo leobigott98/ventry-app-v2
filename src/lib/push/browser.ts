@@ -24,7 +24,8 @@ export function rememberPushDevice(device: Device | null) {
 }
 
 export function supportsPush() {
-  return window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  return window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window &&
+    (!isAppleMobile() || isStandalone());
 }
 
 export function isAppleMobile() {
@@ -32,10 +33,19 @@ export function isAppleMobile() {
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
 
+function isStandalone() {
+  return window.matchMedia("(display-mode: standalone)").matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
 export async function readPushSettings(installationId?: string): Promise<PushSettingsState> {
   const query = installationId ? "?" + new URLSearchParams({ installationId }) : "";
   const response = await fetch("/api/push" + query, { cache: "no-store" });
-  if (!response.ok) throw new Error("No pudimos cargar los ajustes de avisos.");
+  if (!response.ok) {
+    if (response.status === 401) throw new Error("Vuelve a iniciar sesión para ajustar tus avisos.");
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.error ?? "No pudimos cargar los ajustes de avisos.");
+  }
   return response.json();
 }
 
@@ -45,8 +55,8 @@ export async function updatePushSettings(body: Record<string, unknown>) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? "No pudimos guardar el cambio.");
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw new Error(data?.error ?? "No pudimos guardar el cambio.");
   return data;
 }
 
@@ -60,7 +70,7 @@ async function getRegistration() {
       return await Promise.race([
         navigator.serviceWorker.ready,
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("Ventry aún está preparando este dispositivo.")), 5000);
+          timer = setTimeout(() => reject(new Error("Ventry aún está preparando este dispositivo.")), 12000);
         }),
       ]);
     } finally {
@@ -74,17 +84,21 @@ function keyMatches(key: ArrayBuffer | null, expected: Uint8Array) {
     new Uint8Array(key).every((value, index) => value === expected[index]);
 }
 
-export async function enableDevicePush(device: Device, publicKey: string, replace: boolean, explicit = false) {
+export async function prepareDevicePush(publicKey: string) {
   const registration = await getRegistration();
   const key = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/") + "="), (char) => char.charCodeAt(0));
-  let subscription = await registration.pushManager.getSubscription();
-  if (subscription && (replace || !keyMatches(subscription.options.applicationServerKey, key))) {
-    await subscription.unsubscribe();
-    subscription = null;
-  }
-  subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  if (explicit) rememberPushDevice(device);
-  else if (readPushDevice()?.id !== device.id) return;
+  const manager = registration.pushManager;
+  const subscription = await manager.getSubscription();
+  return {
+    subscription,
+    matchesKey: Boolean(subscription && keyMatches(subscription.options.applicationServerKey, key)),
+    subscribe: () => manager.subscribe({ userVisibleOnly: true, applicationServerKey: key }),
+  };
+}
+
+export type PreparedDevicePush = Awaited<ReturnType<typeof prepareDevicePush>>;
+
+export async function saveDevicePush(device: Device, publicKey: string, subscription: PushSubscription) {
   await updatePushSettings({
     action: "subscribe", installationId: device.id, publicKey, subscription: subscription.toJSON(),
     platform: isAppleMobile() ? "ios" : /Android/.test(navigator.userAgent) ? "android" : "web",

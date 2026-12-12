@@ -37,13 +37,19 @@ Ejecuta `npm run verify` para revisar lint, TypeScript, Vitest y build. En una b
 
 **PWA instalada en iPhone.** En iOS 16.4 o posterior, abre Ventry en Safari, usa **Compartir → Añadir a pantalla de inicio** y ábrelo desde el icono. Inicia sesión dentro de la PWA. En Preferencias, pulsa **Activar notificaciones** para que iOS pueda mostrar el permiso. Envía una prueba con la PWA en segundo plano y verifica el aviso en la pantalla bloqueada y la apertura del detalle. Si iOS no muestra las acciones adicionales, toca el cuerpo del aviso.
 
+## Diagnóstico de activación e instalación
+
+- Si Preferencias indica que el servidor aún no tiene habilitado el registro, verifica el historial con `supabase migration list --linked` y comprueba que el proyecto publicado usa esa base. La migración de avisos concede al rol autenticado acceso a las tablas y funciones que usa la app.
+- Si Preferencias indica que el envío está sin configurar, comprueba que el entorno publicado tenga el par VAPID, el contacto VAPID y la conexión del worker. Un fallo de registro con el servicio del navegador ocurre en el dispositivo, antes de guardar la suscripción en Supabase.
+- Cuando Chrome instala una PWA como WebAPK, el navegador encarga el paquete Android. Si Android avisa que el paquete apunta a una versión anterior, actualiza Chrome y prueba una instalación nueva desde el sitio. La versión de Android a la que apunta el WebAPK pertenece al paquete que genera Chrome. [Arquitectura de WebAPK](https://chromium.googlesource.com/chromium/src/+/HEAD/components/webapps/docs/android_architecture.md)
+
 ## Pruebas de acceso y privacidad
 
 - En Garita, abre **Sin invitación**, selecciona un residente con cuenta activa e indica el nombre de la visita. Pulsa **Pedir confirmación en Ventry**. El residente debe encontrar el aviso y poder responder desde su cuenta, con o sin permiso push. La garita muestra la respuesta. Registrar la entrada sigue siendo una acción del guardia.
 - Registra una entrada para el mismo residente y verifica una fila con el detalle correspondiente. Prueba una invitación, un invitado de evento y un acceso manual con residente asignado. Las entradas sin residente vinculado quedan en la bitácora.
 - Valida un QR o PIN reconocido que esté fuera de horario, usado o revocado. Repite la validación dentro del mismo intervalo de dos minutos y verifica un solo aviso para el recurso. Los códigos desconocidos carecen de destinatario. Un rechazo explícito de garita genera el mismo tipo de aviso cuando identifica una invitación o evento.
 - Desactiva un tipo de aviso e inicia un evento nuevo. Debe aparecer en la bandeja y omitirse el envío al sistema. Verifica que una cuenta vecina, un guardia y un administrador no pueden leer las suscripciones ni los avisos de otra cuenta.
-- Cierra sesión y verifica que ese navegador deja de recibir avisos de la cuenta. Para rotar VAPID, cambia el par completo en el servidor. Al abrir Ventry, las instalaciones activas intentan renovar su suscripción. Si el navegador requiere interacción, usa **Reactivar notificaciones** o desactiva y vuelve a activar el dispositivo en Preferencias. Una respuesta 404 o 410 del proveedor marca esa versión de la suscripción como vencida.
+- Cierra sesión y verifica que ese navegador deja de recibir avisos de la cuenta. Para rotar VAPID, cambia el par completo en el servidor y pulsa **Reactivar notificaciones** en Preferencias. Si el navegador solicita otro toque después de retirar la suscripción anterior, pulsa **Activar notificaciones**. Una respuesta 404 o 410 del proveedor marca esa versión de la suscripción como vencida.
 
 ## Llamadas y comportamiento del sistema
 

@@ -43,7 +43,13 @@ export async function GET(request: NextRequest) {
       : Promise.resolve({ data: null, error: null }),
   ]);
   if (preferences.error || status.error) {
-    return NextResponse.json({ error: "No pudimos cargar los ajustes de avisos." }, { status: 503 });
+    const errors = [preferences.error?.code, status.error?.code];
+    const schemaUnavailable = errors.some((code) => code === "PGRST205" || code === "PGRST202" || code === "42P01");
+    return NextResponse.json({
+      error: schemaUnavailable
+        ? "El servidor aún no tiene habilitado el registro de avisos."
+        : "No pudimos cargar los ajustes de avisos. Intenta de nuevo en unos minutos.",
+    }, { status: 503 });
   }
   return NextResponse.json({
     publicKey,
@@ -113,6 +119,9 @@ export async function POST(request: NextRequest) {
     }, { status: error?.code === "54000" ? 429 : 409 });
   }
   const result = await deliverQueuedPush(eventId).catch(() => null);
+  if (!result) {
+    return NextResponse.json({ error: "La prueba se guardó, pero el servicio de envío no está disponible en este momento." }, { status: 503 });
+  }
   if (result?.sent) return NextResponse.json({ status: "accepted" });
   if (result?.claimed && !result.retrying) {
     return NextResponse.json({ error: "El servicio push rechazó la prueba. Revisa el estado del dispositivo." }, { status: 502 });

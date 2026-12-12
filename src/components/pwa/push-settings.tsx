@@ -1,25 +1,34 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
-  clearBrowserPush, enableDevicePush, isAppleMobile, readPushDevice, readPushSettings,
-  rememberPushDevice, supportsPush, updatePushSettings, type PushSettingsState,
+  clearBrowserPush, isAppleMobile, prepareDevicePush, readPushDevice, readPushSettings,
+  rememberPushDevice, saveDevicePush, supportsPush, updatePushSettings,
+  type PreparedDevicePush, type PushSettingsState,
 } from "@/lib/push/browser";
 import { notificationCopy, type PreferenceKind } from "@/lib/push/notifications";
 
 export function PushSettings({ owner, kinds }: { owner: string; kinds: readonly PreferenceKind[] }) {
   const [settings, setSettings] = useState<PushSettingsState | null>(null);
+  const [prepared, setPrepared] = useState<PreparedDevicePush | null>(null);
   const [supported, setSupported] = useState<boolean | null>(null);
   const [appleMobile, setAppleMobile] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>("default");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const changing = useRef(false);
 
   useEffect(() => {
-    let mounted = true;
+    let request = 0;
     async function load() {
+      if (changing.current) return;
+      const current = ++request;
+      setLoadError("");
+      setPrepared(null);
       const canPush = supportsPush();
       setSupported(canPush);
       setAppleMobile(isAppleMobile());
@@ -27,21 +36,30 @@ export function PushSettings({ owner, kinds }: { owner: string; kinds: readonly 
       const local = readPushDevice();
       try {
         const next = await readPushSettings(local?.owner === owner ? local.id : undefined);
-        if (mounted) setSettings(next);
-      } catch {
-        if (mounted) setMessage("No pudimos cargar los ajustes de avisos.");
+        if (current !== request || changing.current) return;
+        setSettings(next);
+        if (canPush && next.publicKey && Notification.permission !== "denied") {
+          const device = await prepareDevicePush(next.publicKey);
+          if (current === request && !changing.current) setPrepared(device);
+        }
+      } catch (error) {
+        if (current === request && !changing.current) {
+          setLoadError(error instanceof Error ? error.message : "No pudimos preparar los avisos.");
+        }
       }
     }
     void load();
     const refresh = () => { if (!document.hidden) void load(); };
     document.addEventListener("visibilitychange", refresh);
     return () => {
-      mounted = false;
+      request++;
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [owner]);
+  }, [loadAttempt, owner]);
 
   async function run(change: () => Promise<void>) {
+    if (changing.current) return;
+    changing.current = true;
     setBusy(true);
     setMessage("");
     try {
@@ -49,23 +67,45 @@ export function PushSettings({ owner, kinds }: { owner: string; kinds: readonly 
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "No pudimos guardar el cambio.");
     } finally {
+      changing.current = false;
       setBusy(false);
     }
   }
 
   async function activate() {
-    if (!settings?.publicKey) return;
-    // The call to requestPermission must stay in the click gesture, before any await.
-    const choice = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
-    setPermission(choice);
-    if (choice !== "granted") {
-      setMessage("Puedes seguir consultando tus avisos en Ventry.");
-      return;
-    }
+    if (!settings?.publicKey || !prepared) return;
     const local = readPushDevice();
     const own = local?.owner === owner;
     const device = own ? local : { id: crypto.randomUUID(), owner };
-    await enableDevicePush(device, settings.publicKey, !own || settings.deviceStatus === "expired", true);
+    let subscription = prepared.subscription;
+    if (subscription && (!own || !prepared.matchesKey || settings.deviceStatus === "expired")) {
+      await subscription.unsubscribe();
+      subscription = null;
+      setPrepared({ ...prepared, subscription: null, matchesKey: false });
+      setSettings({ ...settings, deviceStatus: null });
+      if (navigator.userActivation?.isActive !== true) {
+        setMessage("Pulsa Activar notificaciones para completar la renovación de este dispositivo.");
+        return;
+      }
+    }
+    try {
+      // The browser can request permission and subscribe in a single operation tied to this tap.
+      subscription ??= await prepared.subscribe();
+    } catch (error) {
+      setPermission(Notification.permission);
+      if (Notification.permission === "denied") {
+        setMessage("Puedes seguir consultando tus avisos en Ventry.");
+        return;
+      }
+      if (error instanceof Error && error.name === "NotAllowedError") {
+        throw new Error("Permite las notificaciones cuando el navegador te lo pregunte y vuelve a intentarlo.");
+      }
+      throw new Error("El navegador no pudo registrar este dispositivo con su servicio de notificaciones. Comprueba la conexión y vuelve a intentarlo.");
+    }
+    setPermission(Notification.permission);
+    setPrepared({ ...prepared, subscription, matchesKey: true });
+    rememberPushDevice(device);
+    await saveDevicePush(device, settings.publicKey, subscription);
     setSettings({ ...settings, deviceStatus: "active" });
     setMessage("Avisos activados en este dispositivo.");
   }
@@ -76,6 +116,7 @@ export function PushSettings({ owner, kinds }: { owner: string; kinds: readonly 
     await updatePushSettings({ action: "disable", installationId: local.id });
     rememberPushDevice(null);
     await clearBrowserPush().catch(() => undefined);
+    if (prepared) setPrepared({ ...prepared, subscription: null, matchesKey: false });
     setSettings({ ...settings, deviceStatus: "disabled" });
     setMessage("Avisos desactivados en este dispositivo.");
   }
@@ -89,7 +130,7 @@ export function PushSettings({ owner, kinds }: { owner: string; kinds: readonly 
       : "La prueba quedó en cola. Busca el aviso del sistema en breve.");
   }
 
-  const active = permission === "granted" && settings?.deviceStatus === "active";
+  const active = permission === "granted" && settings?.deviceStatus === "active" && prepared?.matchesKey;
   return (
     <section className="space-y-4 rounded-2xl border border-border bg-surface p-4 sm:p-6">
       <h2 className="text-lg font-bold">Avisos en este dispositivo</h2>
@@ -102,8 +143,15 @@ export function PushSettings({ owner, kinds }: { owner: string; kinds: readonly 
           : "Abre Ventry mediante HTTPS en un navegador compatible con Web Push."}
       </p> : null}
       {supported && permission === "denied" ? <p className="text-sm">Habilita las notificaciones en los ajustes del navegador o del sistema para activarlas aquí.</p> : null}
-      {settings && !settings.publicKey ? <p className="text-sm">El envío push aún no está configurado.</p> : null}
-      {supported && permission !== "denied" && settings?.publicKey ? (
+      {settings && !settings.publicKey ? <p className="text-sm">El envío push aún no está configurado en el servidor.</p> : null}
+      {loadError ? <div className="space-y-2">
+        <p role="status" className="text-sm">{loadError}</p>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Reintentar</Button>
+      </div> : null}
+      {supported && permission !== "denied" && settings?.publicKey && !prepared && !loadError ? (
+        <p className="text-sm text-muted-foreground">Preparando este dispositivo…</p>
+      ) : null}
+      {supported && permission !== "denied" && settings?.publicKey && prepared ? (
         <div className="flex flex-wrap gap-2">
           {active ? <>
             <Button type="button" disabled={busy} onClick={() => void run(test)}>Enviar prueba</Button>
