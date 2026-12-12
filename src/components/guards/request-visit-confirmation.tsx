@@ -2,14 +2,25 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { VisitConfirmationOutcome, type VisitConfirmation } from "@/components/guards/visit-confirmation-outcome";
 import { Button } from "@/components/ui/button";
+import type { InvitationAccessType } from "@/lib/domain/types";
 
-type Confirmation = { id: string; status: "pending" | "approved" | "declined"; expires_at: string };
-
-export function RequestVisitConfirmation({ residentId, visitorName }: { residentId: string; visitorName: string }) {
+export function RequestVisitConfirmation({
+  residentId, visitorName, confirmation, onConfirmation, busy, onBusy, accessType, notes, onReset, disabled,
+}: {
+  residentId: string;
+  visitorName: string;
+  confirmation: VisitConfirmation | null;
+  onConfirmation: (confirmation: VisitConfirmation) => void;
+  busy: boolean;
+  onBusy: (busy: boolean) => void;
+  accessType: InvitationAccessType;
+  notes: string;
+  onReset: () => void;
+  disabled: boolean;
+}) {
   const requestKey = useRef<string | null>(null);
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [expired, setExpired] = useState(false);
 
@@ -20,14 +31,16 @@ export function RequestVisitConfirmation({ residentId, visitorName }: { resident
     const controller = new AbortController();
     let polling = false;
     async function check(id: string, expiresAt: string) {
-      if (document.hidden || polling) return;
+      if (document.hidden || polling || controller.signal.aborted) return;
       polling = true;
       try {
         const result = await fetch("/api/visit-confirmations?" + new URLSearchParams({ id }), {
           cache: "no-store", signal: controller.signal,
         });
         if (!result.ok) throw new Error();
-        setConfirmation(await result.json());
+        const next: VisitConfirmation = await result.json();
+        if (controller.signal.aborted) return;
+        onConfirmation(next);
         setExpired(Date.parse(expiresAt) <= Date.now());
         setMessage("");
       } catch {
@@ -44,10 +57,10 @@ export function RequestVisitConfirmation({ residentId, visitorName }: { resident
       controller.abort();
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [pendingId, expiry]);
+  }, [pendingId, expiry, onConfirmation]);
 
   async function requestConfirmation() {
-    setBusy(true);
+    onBusy(true);
     setMessage("");
     try {
       requestKey.current ??= crypto.randomUUID();
@@ -58,26 +71,30 @@ export function RequestVisitConfirmation({ residentId, visitorName }: { resident
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo solicitar la confirmación.");
-      setConfirmation(result);
+      onConfirmation(result);
       setExpired(Date.parse(result.expires_at) <= Date.now());
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "No se pudo solicitar la confirmación.");
     } finally {
-      setBusy(false);
+      onBusy(false);
     }
   }
 
-  return <div className="space-y-2">
-    {!confirmation ? <Button type="button" variant="outline" className="min-h-11 w-full"
-      disabled={busy || !residentId || visitorName.trim().length < 2}
+  if (!confirmation) return <div className="space-y-2">
+    <Button type="button" variant="outline" className="min-h-11 w-full"
+      disabled={disabled || busy || !residentId || visitorName.trim().length < 2}
       onClick={() => void requestConfirmation()}>
       {busy ? "Solicitando…" : "Pedir confirmación en Ventry"}
-    </Button> : null}
-    {confirmation ? <p role="status" className="text-sm font-semibold">
-      {confirmation.status === "approved" ? "El residente confirmó la visita."
-        : confirmation.status === "declined" ? "El residente rechazó la visita."
-          : expired ? "La solicitud de confirmación venció." : "Esperando la respuesta del residente."}
-    </p> : null}
+    </Button>
     {message ? <p role="status" className="text-sm">{message}</p> : null}
+  </div>;
+
+  return <div className="sticky bottom-2 z-10 space-y-2 rounded-xl border border-border bg-surface p-3 shadow-sm">
+    <p className="text-sm font-semibold">Confirmación de {visitorName}</p>
+    {confirmation.status === "pending" ? <p role="status" className="text-sm">
+      {expired ? "La solicitud de confirmación venció." : "Esperando la respuesta del residente."}
+    </p> : <VisitConfirmationOutcome confirmation={confirmation} accessType={accessType} notes={notes} />}
+    {message ? <p role="status" className="text-sm">{message}</p> : null}
+    <Button type="button" size="sm" variant="ghost" onClick={onReset}>Nueva visita</Button>
   </div>;
 }

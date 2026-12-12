@@ -273,4 +273,61 @@ do $$ begin
   end if;
 end $$;
 
+insert into public.visit_confirmations (id, community_id, resident_id, requested_by, request_key, visitor_name, status, responded_at, expires_at)
+values ('10000000-0000-4000-8000-000000000604', current_setting('test.push_community')::uuid,
+  current_setting('test.push_resident')::uuid, 'a1000000-0000-4000-8000-000000000003', gen_random_uuid(),
+  'Expired approval', 'approved', now() - interval '16 minutes', now() - interval '1 minute');
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a1000000-0000-4000-8000-000000000004","role":"authenticated","email":"push-admin@example.com"}', true);
+do $$ begin
+  begin
+    perform public.handle_visit_confirmation(current_setting('test.push_community')::uuid,
+      '10000000-0000-4000-8000-000000000601','entry','visitor',null);
+    raise exception 'non-requesting account handled a private confirmation';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+select set_config('request.jwt.claims', '{"sub":"a1000000-0000-4000-8000-000000000003","role":"authenticated","email":"push-guard@example.com"}', true);
+do $$
+declare
+  c uuid := current_setting('test.push_community')::uuid;
+  approved uuid := '10000000-0000-4000-8000-000000000601';
+  declined uuid := '10000000-0000-4000-8000-000000000602';
+  recorded timestamptz;
+begin
+  begin
+    perform public.handle_visit_confirmation(c, declined, 'entry', 'visitor', null);
+    raise exception 'a declined confirmation registered an entry';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  begin
+    perform public.handle_visit_confirmation(c, '10000000-0000-4000-8000-000000000604', 'entry', 'visitor', null);
+    raise exception 'an expired approval registered an entry';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  recorded := public.handle_visit_confirmation(c, approved, 'entry', 'delivery', 'Paquete recibido');
+  if recorded is null or recorded is distinct from public.handle_visit_confirmation(c, approved, 'entry', 'delivery', 'Reintento') then
+    raise exception 'entry retry did not return its original timestamp';
+  end if;
+  recorded := public.handle_visit_confirmation(c, declined, 'rejection', 'visitor', 'Se retiró');
+  if recorded is null or recorded is distinct from public.handle_visit_confirmation(c, declined, 'rejection', 'visitor', null) then
+    raise exception 'rejection retry did not return its original timestamp';
+  end if;
+end $$;
+reset role;
+
+do $$ begin
+  if (select count(*) from public.access_events e join public.visitor_entries v on v.id=e.visitor_entry_id
+      where e.details->>'visitConfirmationId'='10000000-0000-4000-8000-000000000601'
+        and e.notes='Paquete recibido' and e.event_status='entered' and v.access_type='delivery' and v.entry_status='inside') <> 1
+    or (select count(*) from public.access_events
+      where details->>'visitConfirmationId'='10000000-0000-4000-8000-000000000602'
+        and notes='Se retiró' and event_status='rejected' and visitor_entry_id is null) <> 1
+    or (select count(*) from public.access_events where details ? 'visitConfirmationId') <> 2 then
+    raise exception 'visit confirmation actions did not record exactly one linked audit event per request';
+  end if;
+end $$;
+
 rollback;

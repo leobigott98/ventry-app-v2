@@ -13,6 +13,7 @@ vi.mock("@/lib/domain/session-context", () => ({
   }),
 }));
 vi.mock("@/lib/push/inbox", () => ({ getNotificationDetail: vi.fn(), getNotificationFeed: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), notFound: vi.fn() }));
 vi.mock("@/components/pwa/notification-refresh", () => ({ NotificationRefresh: () => null }));
 vi.mock("@/components/ui/button", async (original) => ({
   Button: (await original<typeof import("@/components/ui/button")>()).Button,
@@ -48,20 +49,27 @@ it("renders the destination link on the authenticated notification detail", asyn
   expect(screen.getByRole("link", { name: "Ver invitación" })).toHaveAttribute("href", `/app/invitations/${event.target_id}`);
 });
 
-it("shows the resident's response to the guard with a link back to Garita", async () => {
+it.each([
+  { status: "approved", kind: "visit_approved", title: "Visita aprobada", action: "Registrar entrada" },
+  { status: "declined", kind: "visit_declined", title: "Visita rechazada", action: "Dejar constancia del rechazo" },
+] as const)("shows the $status request and its guard action from the notification", async ({ status, kind, title, action }) => {
   const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({
-    data: { visitor_name: "Visitante de prueba", status: "declined", expires_at: event.created_at },
+    data: {
+      id: event.target_id, visitor_name: "Visitante de prueba", status, created_at: event.created_at,
+      expires_at: new Date(Date.now() + 60_000).toISOString(), responded_at: new Date().toISOString(), handled_at: null,
+    },
   }) };
   vi.mocked(getNotificationDetail).mockResolvedValue({
     client: { from: vi.fn().mockReturnValue(query) } as unknown as Awaited<ReturnType<typeof getNotificationDetail>>["client"],
-    data: { ...event, kind: "visit_declined", target_type: "confirmation" },
+    data: { ...event, kind, target_type: "confirmation" },
     error: null,
   });
 
   render(await NotificationDetailPage({ params: Promise.resolve({ notificationId: event.id }) }));
 
-  expect(screen.getByRole("heading", { name: "Visita rechazada" })).toBeVisible();
-  expect(screen.getByText("El residente rechazó la visita.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: title })).toBeVisible();
+  expect(screen.getByText("Solicitud de visita sin invitación")).toBeVisible();
+  expect(screen.getByRole("button", { name: action })).toBeVisible();
   expect(screen.getByRole("link", { name: "Abrir Garita" })).toHaveAttribute("href", "/app/guards?action=unannounced");
   expect(screen.queryByRole("button", { name: "Confirmar visita" })).not.toBeInTheDocument();
 });

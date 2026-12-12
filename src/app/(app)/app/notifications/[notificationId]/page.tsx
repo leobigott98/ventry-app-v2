@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 
+import { VisitConfirmationOutcome } from "@/components/guards/visit-confirmation-outcome";
 import { NotificationRefresh } from "@/components/pwa/notification-refresh";
 import { VisitDecision } from "@/components/pwa/visit-decision";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,8 @@ export default async function NotificationDetailPage({ params }: { params: Promi
   const target = event.target_id;
   const [visit, entry] = await Promise.all([
     event.target_type === "confirmation" && target ? client.from("visit_confirmations")
-      .select("id, visitor_name, status, expires_at").eq("community_id", community).eq("id", target).maybeSingle() : null,
+      .select("id, visitor_name, status, created_at, expires_at, responded_at, handled_at")
+      .eq("community_id", community).eq("id", target).maybeSingle() : null,
     event.target_type === "entry" && target ? client.from("visitor_entries")
       .select("visitor_name, entered_at").eq("community_id", community).eq("id", target).maybeSingle() : null,
   ]);
@@ -38,10 +40,16 @@ export default async function NotificationDetailPage({ params }: { params: Promi
       <h1 className="text-xl font-bold">{copy.title}</h1>
       <time className="block text-sm text-muted-foreground" dateTime={event.created_at}>{formatAppDateTime(event.created_at)}</time>
       {isVisitResponseKind(event.kind) ? <>
-        {confirmation ? <p>Visitante <strong>{confirmation.visitor_name}</strong></p> : null}
-        <p>{event.kind === "visit_approved"
-          ? "El residente confirmó la visita. Registra la entrada desde Garita cuando corresponda."
-          : "El residente rechazó la visita."}</p>
+        {confirmation ? <>
+          <dl className="space-y-2 text-sm">
+            <div><dt className="font-semibold">Visitante</dt><dd>{confirmation.visitor_name}</dd></div>
+            <div><dt className="font-semibold">Solicitud de visita sin invitación</dt>
+              <dd><time dateTime={confirmation.created_at}>{formatAppDateTime(confirmation.created_at)}</time></dd></div>
+            {confirmation.responded_at ? <div><dt className="font-semibold">Respuesta del residente</dt>
+              <dd><time dateTime={confirmation.responded_at}>{formatAppDateTime(confirmation.responded_at)}</time></dd></div> : null}
+          </dl>
+          <VisitConfirmationOutcome key={confirmation.id} confirmation={confirmation} />
+        </> : <p>{copy.body}</p>}
         <Button asChild variant="outline">
           <Link href="/app/guards?action=unannounced">Abrir Garita</Link>
         </Button>
