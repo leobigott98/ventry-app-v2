@@ -4,7 +4,7 @@ import { createECDH, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { sendNotification } from "web-push";
 
-import { notificationCopy, notificationHref, type NotificationKind } from "@/lib/push/notifications";
+import { isVisitResponseKind, notificationCopy, notificationHref, type NotificationKind } from "@/lib/push/notifications";
 
 export function buildNativePayload(event: { id: string; kind: NotificationKind }) {
   return { id: event.id, href: notificationHref(event.id), ...notificationCopy[event.kind] };
@@ -99,7 +99,8 @@ export async function deliverQueuedPush(eventId?: string) {
           JSON.stringify(buildNativePayload({ id: delivery.event_id, kind: delivery.kind })),
           {
             TTL: delivery.ttl,
-            urgency: delivery.kind === "call_incoming" || delivery.kind === "visit_waiting" ? "high" : "normal",
+            urgency: delivery.kind === "call_incoming" || delivery.kind === "visit_waiting" || isVisitResponseKind(delivery.kind)
+              ? "high" : "normal",
             topic: createHash("sha256").update(delivery.event_id).digest("base64url").slice(0, 32),
             timeout: 7000,
             vapidDetails: { publicKey: config.publicKey, privateKey: config.privateKey, subject: config.subject },

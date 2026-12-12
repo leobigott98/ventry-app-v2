@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { getCommunityContextOrRedirect } from "@/lib/domain/session-context";
 import { formatAppDateTime } from "@/lib/formatting";
 import { getNotificationDetail } from "@/lib/push/inbox";
-import { notificationCopy } from "@/lib/push/notifications";
+import { isVisitResponseKind, notificationCopy } from "@/lib/push/notifications";
 
 export default async function NotificationDetailPage({ params }: { params: Promise<{ notificationId: string }> }) {
   const { context, sessionUser } = await getCommunityContextOrRedirect();
@@ -37,7 +37,15 @@ export default async function NotificationDetailPage({ params }: { params: Promi
     <article className="space-y-4 rounded-2xl border border-border bg-surface p-5">
       <h1 className="text-xl font-bold">{copy.title}</h1>
       <time className="block text-sm text-muted-foreground" dateTime={event.created_at}>{formatAppDateTime(event.created_at)}</time>
-      {confirmation ? <>
+      {isVisitResponseKind(event.kind) ? <>
+        {confirmation ? <p>Visitante <strong>{confirmation.visitor_name}</strong></p> : null}
+        <p>{event.kind === "visit_approved"
+          ? "El residente confirmó la visita. Registra la entrada desde Garita cuando corresponda."
+          : "El residente rechazó la visita."}</p>
+        <Button asChild variant="outline">
+          <Link href="/app/guards?action=unannounced">Abrir Garita</Link>
+        </Button>
+      </> : confirmation ? <>
         {pending ? <NotificationRefresh /> : null}
         <p>Visitante <strong>{confirmation.visitor_name}</strong></p>
         <p className="text-sm">

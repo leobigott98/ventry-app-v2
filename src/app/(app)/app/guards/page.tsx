@@ -1,5 +1,6 @@
 import { GuardWorkspace } from "@/components/guards/guard-workspace";
 import { GuardUpcomingAccess } from "@/components/guards/guard-upcoming-access";
+import { GuardVisitResponses } from "@/components/guards/guard-visit-responses";
 import { getResidentsForCommunity } from "@/lib/domain/community";
 import {
   getOpenEntriesForCommunity,
@@ -21,6 +22,7 @@ export default async function GuardsPage() {
 
   return (
     <div className="space-y-5">
+      <GuardVisitResponses />
       <GuardWorkspace
         communityName={context.community.name}
         openEntries={openEntries}

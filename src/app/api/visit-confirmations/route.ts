@@ -2,23 +2,35 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requireApiCommunityContext } from "@/lib/auth/api";
+import { getNotificationFeed } from "@/lib/push/inbox";
+import { visitResponseKinds } from "@/lib/push/notifications";
 import { requirePushSameOrigin } from "@/lib/push/request";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 const uuid = z.string().uuid();
 const create = z.object({ residentId: uuid, visitorName: z.string().trim().min(2).max(150), requestKey: uuid });
 const respond = z.object({ id: uuid, decision: z.enum(["approved", "declined"]) });
+const privateHeaders = { "Cache-Control": "private, no-store" };
 
 export async function GET(request: NextRequest) {
   const auth = await requireApiCommunityContext(request, ["admin", "guard"]);
   if ("response" in auth) return auth.response;
+  const community = auth.context.community.id;
+  if (request.nextUrl.searchParams.get("view") === "responses") {
+    const user = auth.sessionUser.authUserId;
+    if (!user) return NextResponse.json({ error: "Sesión inválida." }, { status: 401, headers: privateHeaders });
+    const events = await getNotificationFeed(community, user, 3, visitResponseKinds);
+    return events
+      ? NextResponse.json(events.map(({ id, kind, created_at }) => ({ id, kind, created_at })), { headers: privateHeaders })
+      : NextResponse.json({ error: "No pudimos consultar las respuestas de visitas." }, { status: 503, headers: privateHeaders });
+  }
   const id = uuid.safeParse(request.nextUrl.searchParams.get("id"));
   if (!id.success) return NextResponse.json({ error: "Solicitud inválida." }, { status: 400 });
   const client = await createServerSupabaseClient();
   const { data, error } = await client.from("visit_confirmations").select("id, status, expires_at")
-    .eq("community_id", auth.context.community.id).eq("id", id.data).maybeSingle();
+    .eq("community_id", community).eq("id", id.data).maybeSingle();
   if (error || !data) return NextResponse.json({ error: "Solicitud no disponible." }, { status: error ? 503 : 404 });
-  return NextResponse.json(data, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json(data, { headers: privateHeaders });
 }
 
 export async function POST(request: NextRequest) {

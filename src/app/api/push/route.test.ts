@@ -74,6 +74,21 @@ describe("Push endpoints", () => {
     expect(await response.json()).toEqual({ error: "La prueba se guardó, pero el servicio de envío no está disponible en este momento." });
   });
 
+  it("only lets Garita roles save visit response preferences", async () => {
+    const preference = { action: "preference", kind: "visit_declined", enabled: false };
+    const context = { community: { id: "own-community" } };
+    mocks.context.mockResolvedValueOnce({ context, sessionUser: { role: "resident" } })
+      .mockResolvedValueOnce({ context, sessionUser: { role: "guard" } });
+    mocks.rpc.mockResolvedValue({ error: null });
+
+    expect((await POST(request(preference))).status).toBe(403);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect((await POST(request(preference))).status).toBe(200);
+    expect(mocks.rpc).toHaveBeenCalledWith("set_push_preference", {
+      p_community: "own-community", p_kind: "visit_declined", p_enabled: false,
+    });
+  });
+
   it("requires the worker secret before draining the common queue", async () => {
     const secret = "a".repeat(40);
     vi.stubEnv("PUSH_WORKER_SECRET", secret);

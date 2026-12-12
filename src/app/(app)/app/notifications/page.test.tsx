@@ -47,3 +47,21 @@ it("renders the destination link on the authenticated notification detail", asyn
   expect(getNotificationDetail).toHaveBeenCalledWith("community-1", "user-1", event.id);
   expect(screen.getByRole("link", { name: "Ver invitación" })).toHaveAttribute("href", `/app/invitations/${event.target_id}`);
 });
+
+it("shows the resident's response to the guard with a link back to Garita", async () => {
+  const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({
+    data: { visitor_name: "Visitante de prueba", status: "declined", expires_at: event.created_at },
+  }) };
+  vi.mocked(getNotificationDetail).mockResolvedValue({
+    client: { from: vi.fn().mockReturnValue(query) } as unknown as Awaited<ReturnType<typeof getNotificationDetail>>["client"],
+    data: { ...event, kind: "visit_declined", target_type: "confirmation" },
+    error: null,
+  });
+
+  render(await NotificationDetailPage({ params: Promise.resolve({ notificationId: event.id }) }));
+
+  expect(screen.getByRole("heading", { name: "Visita rechazada" })).toBeVisible();
+  expect(screen.getByText("El residente rechazó la visita.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Abrir Garita" })).toHaveAttribute("href", "/app/guards?action=unannounced");
+  expect(screen.queryByRole("button", { name: "Confirmar visita" })).not.toBeInTheDocument();
+});

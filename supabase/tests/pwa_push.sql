@@ -202,4 +202,75 @@ do $$ begin
   if (select state from public.push_subscriptions) <> 'expired' then raise exception 'expiration was not persisted'; end if;
 end $$;
 
+insert into public.visit_confirmations (id, community_id, resident_id, requested_by, request_key, visitor_name)
+select id, current_setting('test.push_community')::uuid, current_setting('test.push_resident')::uuid,
+  'a1000000-0000-4000-8000-000000000003', gen_random_uuid(), 'Test visitor'
+from (values ('10000000-0000-4000-8000-000000000601'::uuid), ('10000000-0000-4000-8000-000000000602'::uuid),
+  ('10000000-0000-4000-8000-000000000603'::uuid)) as fixtures(id);
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a1000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
+do $$
+declare c uuid := current_setting('test.push_community')::uuid;
+begin
+  if (select count(*) from public.notification_events where kind = 'visit_approved' and target_id = current_setting('test.push_visit')::uuid) <> 1 then
+    raise exception 'requesting guard did not receive an in-app response without a push device';
+  end if;
+  perform public.save_push_subscription(c, gen_random_uuid(), 'https://fcm.googleapis.com/fcm/send/guard',
+    current_setting('test.push_key'), repeat('B', 22), 'android', current_setting('test.push_key'), null);
+end $$;
+
+select set_config('request.jwt.claims', '{"sub":"a1000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+do $$
+declare c uuid := current_setting('test.push_community')::uuid;
+begin
+  perform public.respond_visit_confirmation(c, '10000000-0000-4000-8000-000000000601', 'approved');
+  perform public.respond_visit_confirmation(c, '10000000-0000-4000-8000-000000000602', 'declined');
+  begin
+    perform public.respond_visit_confirmation(c, '10000000-0000-4000-8000-000000000601', 'declined');
+    raise exception 'a second resident response was accepted';
+  exception when insufficient_privilege then null;
+  end;
+  if exists (select 1 from public.notification_events where kind in ('visit_approved', 'visit_declined')) then
+    raise exception 'resident received the guard response feed';
+  end if;
+end $$;
+
+select set_config('request.jwt.claims', '{"sub":"a1000000-0000-4000-8000-000000000004","role":"authenticated"}', true);
+do $$ begin
+  if exists (select 1 from public.notification_events where kind in ('visit_approved', 'visit_declined')) then
+    raise exception 'non-requesting community administrator can see the response feed';
+  end if;
+end $$;
+reset role;
+
+set local role ventry_push_worker;
+do $$ begin
+  if (select count(distinct kind) from ventry_push.claim_deliveries(current_setting('test.push_key'), null)
+      where kind in ('visit_approved', 'visit_declined') and endpoint = 'https://fcm.googleapis.com/fcm/send/guard' and ttl between 1 and 900) <> 2 then
+    raise exception 'worker did not claim approval and rejection for the requesting guard';
+  end if;
+end $$;
+reset role;
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"a1000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
+select public.set_push_preference(current_setting('test.push_community')::uuid, 'visit_declined', false);
+select set_config('request.jwt.claims', '{"sub":"a1000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+select public.respond_visit_confirmation(current_setting('test.push_community')::uuid, '10000000-0000-4000-8000-000000000603', 'declined');
+reset role;
+
+do $$ begin
+  if (select count(*) from public.notification_events where target_type = 'confirmation'
+      and kind in ('visit_approved', 'visit_declined') and target_id = '10000000-0000-4000-8000-000000000601') <> 1 then
+    raise exception 'approval response was not deduplicated';
+  end if;
+  if (select count(*) from public.notification_events where kind = 'visit_declined'
+      and target_id = '10000000-0000-4000-8000-000000000603') <> 1
+    or exists (select 1 from ventry_push.deliveries d join public.notification_events e on e.id = d.event_id
+      where e.target_id = '10000000-0000-4000-8000-000000000603') then
+    raise exception 'guard opt-out did not keep the response in-app only';
+  end if;
+end $$;
+
 rollback;

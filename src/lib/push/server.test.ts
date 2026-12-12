@@ -34,6 +34,16 @@ describe("Web Push sender", () => {
     });
   });
 
+  it.each([["visit_approved", "Visita aprobada"], ["visit_declined", "Visita rechazada"]] as const)(
+    "builds a private %s alert with a detail link",
+    (kind, title) => {
+      const event = { id, kind, visitorName: "Nombre privado" };
+      const payload = buildNativePayload(event);
+      expect(payload).toMatchObject({ id, title, action: "review", href: "/app/notifications/" + id });
+      expect(JSON.stringify(payload)).not.toContain(event.visitorName);
+    },
+  );
+
   it("accepts browser push providers and requires a matching VAPID key pair", () => {
     expect(allowedPushEndpoint(endpoint)).toBe(true);
     expect(allowedPushEndpoint("https://web.push.apple.com/QABC")).toBe(true);
