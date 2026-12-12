@@ -79,4 +79,15 @@ describe("Ventry service worker", () => {
     await dispatch("notificationclick", { notification: { close, data: { path: "//external.example" } } });
     expect(openWindow).toHaveBeenCalledWith("https://ventry.example/app/notifications");
   });
+
+  it("abre la ruta autenticada de llamada y descarta destinos manipulados", async () => {
+    const { dispatch, openWindow, show } = worker();
+    const path = "/app/intercom/" + id;
+    await dispatch("push", { data: { json: () => ({ id, href: path, title: "Llamada entrante", body: "Abre Ventry" }) } });
+    expect(show.mock.calls[0][1].data).toEqual({ path });
+    await dispatch("notificationclick", { notification: { close: vi.fn(), data: { path } } });
+    expect(openWindow).toHaveBeenCalledWith("https://ventry.example" + path);
+    await dispatch("push", { data: { json: () => ({ id, href: path + "?token=x", title: "Llamada", body: "Ventry" }) } });
+    expect(show.mock.calls[1][1].data).toEqual({ path: "/app/notifications/" + id });
+  });
 });

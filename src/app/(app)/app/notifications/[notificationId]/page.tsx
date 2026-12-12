@@ -8,6 +8,7 @@ import { VisitDecision } from "@/components/pwa/visit-decision";
 import { Button } from "@/components/ui/button";
 import { getCommunityContextOrRedirect } from "@/lib/domain/session-context";
 import { formatAppDateTime } from "@/lib/formatting";
+import { intercomHref } from "@/lib/intercom/types";
 import { getNotificationDetail } from "@/lib/push/inbox";
 import { isVisitResponseKind, notificationCopy } from "@/lib/push/notifications";
 
@@ -32,7 +33,8 @@ export default async function NotificationDetailPage({ params }: { params: Promi
   const confirmation = visit?.data;
   const pending = confirmation?.status === "pending" && new Date(confirmation.expires_at).getTime() > Date.now();
   const destination = event.target_type === "invitation" ? "/app/invitations/" + target
-    : event.target_type === "event" ? "/app/events/" + target : null;
+    : event.target_type === "event" ? "/app/events/" + target
+    : event.target_type === "call" && target && sessionUser.role === "resident" ? intercomHref(target) : null;
 
   return <section className="mx-auto max-w-3xl space-y-4 px-4 py-6">
     <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary" href="/app/notifications">Todas las notificaciones</Link>
@@ -68,7 +70,7 @@ export default async function NotificationDetailPage({ params }: { params: Promi
       </> : destination && target ? (
         <Button asChild variant="outline">
           <Link href={destination}>
-            {event.target_type === "event" ? "Ver evento" : "Ver invitación"}
+            {event.target_type === "event" ? "Ver evento" : event.target_type === "call" ? "Ver llamada" : "Ver invitación"}
           </Link>
         </Button>
       ) : <p>{event.kind === "test" ? "Este es el registro de tu prueba de notificaciones." : copy.body}</p>}

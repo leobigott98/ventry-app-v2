@@ -39,7 +39,7 @@ describe("estados honestos de módulos residentes", () => {
 
   it("no simula llamadas de intercomunicador", async () => {
     render(await IntercomPage());
-    expect(screen.getByText("No hay telefonía integrada")).toBeInTheDocument();
-    expect(screen.getByText(/No podemos iniciar, recibir ni simular llamadas/)).toBeInTheDocument();
+    expect(screen.getByText("Intercomunicador sin configurar")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Contestar" })).not.toBeInTheDocument();
   });
 });

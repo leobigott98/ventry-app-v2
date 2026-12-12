@@ -48,8 +48,8 @@ export function IntercomUnavailable({ communityName }: { communityName: string }
         <p className="mt-2 text-sm text-white/45">{communityName}</p>
         <div className="mt-10 w-full max-w-md rounded-2xl border border-white/10 bg-white/[0.07] p-5">
           <PhoneOff aria-hidden="true" className="mx-auto h-7 w-7 text-white/55" />
-          <p className="mt-3 font-bold">No hay telefonía integrada</p>
-          <p className="mt-2 text-sm leading-6 text-white/50">No podemos iniciar, recibir ni simular llamadas desde esta comunidad.</p>
+          <p className="mt-3 font-bold">Intercomunicador sin configurar</p>
+          <p className="mt-2 text-sm leading-6 text-white/50">Contacta a la administración para consultar la disponibilidad de las llamadas.</p>
         </div>
         <Link className="mt-8 inline-flex min-h-12 items-center justify-center rounded-2xl bg-primary px-6 font-bold" href="/app/invitations/new">
           Crear invitación

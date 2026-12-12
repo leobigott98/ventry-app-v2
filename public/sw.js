@@ -50,7 +50,7 @@ self.addEventListener("push", (event) => {
     }));
     return;
   }
-  const path = "/app/notifications/" + payload.id;
+  const path = isCallPath(payload.href) ? payload.href : "/app/notifications/" + payload.id;
   const options = {
     body: payload.body,
     icon,
@@ -67,11 +67,17 @@ self.addEventListener("push", (event) => {
   }));
 });
 
+function isCallPath(path) {
+  const prefix = "/app/intercom/";
+  return typeof path === "string" && path.startsWith(prefix) && notificationId.test(path.slice(prefix.length));
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const path = event.notification.data?.path;
   const allowed = typeof path === "string" && (
     path === "/app/notifications" ||
+    isCallPath(path) ||
     (path.startsWith("/app/notifications/") && notificationId.test(path.slice("/app/notifications/".length)))
   );
   const target = new URL(allowed ? path : "/app/notifications", self.location.origin).href;

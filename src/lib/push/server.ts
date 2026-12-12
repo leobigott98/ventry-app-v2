@@ -4,10 +4,12 @@ import { createECDH, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { sendNotification } from "web-push";
 
+import { intercomHref } from "@/lib/intercom/types";
 import { isVisitResponseKind, notificationCopy, notificationHref, type NotificationKind } from "@/lib/push/notifications";
 
-export function buildNativePayload(event: { id: string; kind: NotificationKind }) {
-  return { id: event.id, href: notificationHref(event.id), ...notificationCopy[event.kind] };
+export function buildNativePayload(event: { id: string; kind: NotificationKind; targetId?: string | null }) {
+  const callId = event.kind === "call_incoming" || event.kind === "call_missed" ? event.targetId : null;
+  return { id: event.id, href: callId ? intercomHref(callId) : notificationHref(event.id), ...notificationCopy[event.kind] };
 }
 
 export function getPushConfiguration() {
@@ -48,6 +50,7 @@ type Delivery = {
   lease_id: string;
   event_id: string;
   kind: NotificationKind;
+  target_id: string | null;
   ttl: number;
   endpoint: string;
   p256dh: string;
@@ -63,13 +66,12 @@ function deliveryResult(error: unknown) {
   return "failed";
 }
 
-export async function deliverQueuedPush(eventId?: string) {
-  const config = getPushConfiguration();
-  if (!config) return null;
-
+export function getPushDatabase() {
+  const connectionString = process.env.PUSH_DATABASE_URL;
+  if (!connectionString) return null;
   if (!pool) {
     const databaseCa = process.env.PUSH_DATABASE_CA?.trim();
-    const databaseUrl = new URL(config.databaseUrl);
+    const databaseUrl = new URL(connectionString);
     if (databaseCa) {
       // pg replaces the explicit TLS options if a connection string supplies these parameters.
       for (const parameter of ["sslmode", "sslcert", "sslkey", "sslrootcert"]) {
@@ -85,7 +87,14 @@ export async function deliverQueuedPush(eventId?: string) {
       idleTimeoutMillis: 10000,
     }).on("error", (error) => logPushWorkerError(error));
   }
-  const database = pool;
+  return pool;
+}
+
+export async function deliverQueuedPush(eventId?: string) {
+  const config = getPushConfiguration();
+  if (!config) return null;
+  const database = getPushDatabase();
+  if (!database) return null;
   const { rows } = await database.query<Delivery>(
     "select * from ventry_push.claim_deliveries($1, $2)",
     [config.publicKey, eventId ?? null],
@@ -96,7 +105,7 @@ export async function deliverQueuedPush(eventId?: string) {
       try {
         await sendNotification(
           { endpoint: delivery.endpoint, keys: { p256dh: delivery.p256dh, auth: delivery.auth_secret } },
-          JSON.stringify(buildNativePayload({ id: delivery.event_id, kind: delivery.kind })),
+          JSON.stringify(buildNativePayload({ id: delivery.event_id, kind: delivery.kind, targetId: delivery.target_id })),
           {
             TTL: delivery.ttl,
             urgency: delivery.kind === "call_incoming" || delivery.kind === "visit_waiting" || isVisitResponseKind(delivery.kind)

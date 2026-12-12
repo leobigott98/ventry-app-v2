@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
+import { maintainIntercom } from "@/lib/intercom/server";
 import { deliverQueuedPush, logPushWorkerError } from "@/lib/push/server";
 
 export const runtime = "nodejs";
@@ -15,6 +16,11 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    try {
+      await maintainIntercom();
+    } catch (error) {
+      logPushWorkerError(error);
+    }
     const result = await deliverQueuedPush();
     return result
       ? NextResponse.json(result)

@@ -56,7 +56,7 @@ Ejecuta `npm run verify` para revisar lint, TypeScript, Vitest y build. En una b
 
 ## Llamadas y comportamiento del sistema
 
-El intercomunicador todavía no genera llamadas. La futura señalización debe usar `ventry_push.notify_call(community, recipient, call, kind)` desde el flujo autorizado que persista la transición. Emite `call_incoming` o `call_missed` con el ID estable de la llamada. Tras confirmar la transacción, usa el ID devuelto para llamar a `deliverQueuedPush(eventId)` desde el servidor. La entrega entrante caduca a los 30 segundos. La transición a perdida omite los avisos entrantes todavía pendientes. El detalle abre en Ventry y servirá para enlazar con la futura pantalla de llamada.
+El intercomunicador utiliza la cola existente para `call_incoming` y `call_missed`. La entrega entrante caduca a los 30 segundos. Cuando la llamada deja de sonar, la cola descarta los avisos entrantes pendientes. El aviso del sistema abre la llamada autenticada. El worker existente también procesa los vencimientos y el cierre de salas LiveKit. [Configuración y pruebas del intercomunicador](./intercom.md)
 
 El sistema operativo y el navegador deciden si muestran la acción, reproducen sonido o aplican el patrón de vibración solicitado. El resultado depende del canal o ajustes de notificaciones, volumen, modo silencio, Focus, No molestar y restricciones del dispositivo. Web Push no garantiza la entrega inmediata ni permite reproducir un tono elegido en segundo plano. La pantalla bloqueada muestra texto fijo sin nombres, teléfonos, placas ni secretos de acceso.
 

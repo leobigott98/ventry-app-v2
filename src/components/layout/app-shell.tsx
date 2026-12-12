@@ -182,7 +182,7 @@ function ResidentShell({
     pathname === "/app/invitations/new" ||
     pathname === "/app/events/new" ||
     pathname === "/app/invitations/voice" ||
-    pathname === "/app/intercom" ||
+    (pathname === "/app/intercom" || pathname.startsWith("/app/intercom/")) ||
     /^\/app\/invitations\/[^/]+$/.test(pathname);
 
   return (
