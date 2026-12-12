@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { NotificationRefresh } from "@/components/pwa/notification-refresh";
 import { VisitDecision } from "@/components/pwa/visit-decision";
-import { buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { getCommunityContextOrRedirect } from "@/lib/domain/session-context";
 import { formatAppDateTime } from "@/lib/formatting";
 import { getNotificationDetail } from "@/lib/push/inbox";
@@ -50,9 +50,11 @@ export default async function NotificationDetailPage({ params }: { params: Promi
         <p>Visitante <strong>{entry.data.visitor_name}</strong></p>
         <p className="text-sm">Ingreso {formatAppDateTime(entry.data.entered_at)}</p>
       </> : destination && target ? (
-        <Link className={buttonVariants({ variant: "outline" })} href={destination}>
-          {event.target_type === "event" ? "Ver evento" : "Ver invitación"}
-        </Link>
+        <Button asChild variant="outline">
+          <Link href={destination}>
+            {event.target_type === "event" ? "Ver evento" : "Ver invitación"}
+          </Link>
+        </Button>
       ) : <p>{event.kind === "test" ? "Este es el registro de tu prueba de notificaciones." : copy.body}</p>}
     </article>
   </section>;

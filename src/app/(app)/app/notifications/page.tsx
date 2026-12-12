@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { NotificationRefresh } from "@/components/pwa/notification-refresh";
-import { buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { getCommunityContextOrRedirect } from "@/lib/domain/session-context";
 import { formatAppDateTime } from "@/lib/formatting";
 import { getNotificationFeed } from "@/lib/push/inbox";
@@ -15,7 +15,9 @@ export default async function NotificationsPage() {
     <NotificationRefresh />
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-bold">Notificaciones</h1>
-      <Link className={buttonVariants({ variant: "outline" })} href="/app/notifications/preferences">Preferencias</Link>
+      <Button asChild variant="outline">
+        <Link href="/app/notifications/preferences">Preferencias</Link>
+      </Button>
     </div>
     <p className="text-sm text-muted-foreground">Aquí puedes consultar tus avisos aunque las notificaciones del dispositivo estén desactivadas.</p>
     {events === null ? <p role="status">No pudimos cargar los avisos. Vuelve a intentarlo en unos segundos.</p>
