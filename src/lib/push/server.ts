@@ -67,13 +67,24 @@ export async function deliverQueuedPush(eventId?: string) {
   const config = getPushConfiguration();
   if (!config) return null;
 
-  pool ??= new Pool({
-    connectionString: config.databaseUrl,
-    max: 3,
-    connectionTimeoutMillis: 3500,
-    statement_timeout: 4000,
-    idleTimeoutMillis: 10000,
-  }).on("error", () => console.warn("Se perdió una conexión inactiva del worker push."));
+  if (!pool) {
+    const databaseCa = process.env.PUSH_DATABASE_CA?.trim();
+    const databaseUrl = new URL(config.databaseUrl);
+    if (databaseCa) {
+      // pg replaces the explicit TLS options if a connection string supplies these parameters.
+      for (const parameter of ["sslmode", "sslcert", "sslkey", "sslrootcert"]) {
+        databaseUrl.searchParams.delete(parameter);
+      }
+    }
+    pool = new Pool({
+      connectionString: databaseUrl.toString(),
+      ...(databaseCa ? { ssl: { ca: databaseCa, rejectUnauthorized: true } } : {}),
+      max: 3,
+      connectionTimeoutMillis: 3500,
+      statement_timeout: 4000,
+      idleTimeoutMillis: 10000,
+    }).on("error", (error) => logPushWorkerError(error));
+  }
   const database = pool;
   const { rows } = await database.query<Delivery>(
     "select * from ventry_push.claim_deliveries($1, $2)",
@@ -106,4 +117,11 @@ export async function deliverQueuedPush(eventId?: string) {
   }));
   if (!eventId) await database.query("select ventry_push.prune()");
   return { claimed: rows.length, sent: outcomes.filter((result) => result === "sent").length, retrying: outcomes.includes("retry") };
+}
+
+export function logPushWorkerError(error: unknown) {
+  const code = error && typeof error === "object" && "code" in error ? error.code : null;
+  console.warn("No se pudo procesar la cola de avisos.", {
+    code: typeof code === "string" && /^[A-Z0-9_]{2,48}$/.test(code) ? code : "unknown",
+  });
 }

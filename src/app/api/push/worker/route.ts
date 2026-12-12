@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
-import { deliverQueuedPush } from "@/lib/push/server";
+import { deliverQueuedPush, logPushWorkerError } from "@/lib/push/server";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -19,7 +19,8 @@ export async function POST(request: NextRequest) {
     return result
       ? NextResponse.json(result)
       : NextResponse.json({ error: "Envío push sin configurar." }, { status: 503 });
-  } catch {
+  } catch (error) {
+    logPushWorkerError(error);
     return NextResponse.json({ error: "No se pudo procesar la cola de avisos." }, { status: 503 });
   }
 }

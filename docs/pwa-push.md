@@ -19,6 +19,7 @@ grant ventry_push_worker to ventry_push_dispatcher;
 | `VAPID_PRIVATE_KEY` | Clave privada. Solo se lee en el módulo de envío del servidor. |
 | `VAPID_SUBJECT` | Contacto VAPID `mailto:` o URL HTTPS del operador. |
 | `PUSH_DATABASE_URL` | Conexión PostgreSQL del login limitado. Usa TLS con verificación del servidor, por ejemplo `sslmode=verify-full` con la CA del proveedor si se requiere. |
+| `PUSH_DATABASE_CA` | Certificado CA de Supabase en formato PEM si el servidor necesita un certificado de confianza adicional. El worker verifica el certificado y el nombre del servidor. |
 | `PUSH_WORKER_SECRET` | Secreto aleatorio de al menos 32 caracteres para invocar el worker. |
 
 Programa una tarea de servidor que haga `POST /api/push/worker` con `Authorization: Bearer <PUSH_WORKER_SECRET>`. Para pruebas de acceso, una frecuencia de 15–30 segundos permite observar los avisos y procesa reintentos. Cada ejecución reclama hasta 20 entregas. La prueba del dispositivo intenta el envío en el momento y usa la misma cola si necesita reintentarlo.

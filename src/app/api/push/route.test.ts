@@ -12,6 +12,7 @@ vi.mock("@/lib/push/server", () => ({
   allowedPushEndpoint: () => true,
   getPushConfiguration: () => ({ publicKey: "test-key" }),
   deliverQueuedPush: mocks.deliver,
+  logPushWorkerError: vi.fn(),
 }));
 
 const installationId = "b5144a87-171f-4171-a477-d9165d65036d";

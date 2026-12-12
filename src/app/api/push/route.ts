@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireApiCommunityContext } from "@/lib/auth/api";
 import { getPreferenceKinds, preferenceKinds } from "@/lib/push/notifications";
 import { requirePushSameOrigin } from "@/lib/push/request";
-import { allowedPushEndpoint, deliverQueuedPush, getPushConfiguration } from "@/lib/push/server";
+import { allowedPushEndpoint, deliverQueuedPush, getPushConfiguration, logPushWorkerError } from "@/lib/push/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -118,7 +118,10 @@ export async function POST(request: NextRequest) {
       error: error?.code === "54000" ? "Espera un minuto para repetir la prueba." : "Primero activa los avisos en este dispositivo.",
     }, { status: error?.code === "54000" ? 429 : 409 });
   }
-  const result = await deliverQueuedPush(eventId).catch(() => null);
+  const result = await deliverQueuedPush(eventId).catch((deliveryError) => {
+    logPushWorkerError(deliveryError);
+    return null;
+  });
   if (!result) {
     return NextResponse.json({ error: "La prueba se guardó, pero el servicio de envío no está disponible en este momento." }, { status: 503 });
   }

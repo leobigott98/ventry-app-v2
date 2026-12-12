@@ -4,8 +4,12 @@ import { generateVAPIDKeys } from "web-push";
 
 import { allowedPushEndpoint, buildNativePayload, deliverQueuedPush, getPushConfiguration } from "@/lib/push/server";
 
-const mocks = vi.hoisted(() => ({ send: vi.fn(), query: vi.fn() }));
-vi.mock("pg", () => ({ Pool: class { query = mocks.query; on() { return this; } } }));
+const mocks = vi.hoisted(() => ({ send: vi.fn(), query: vi.fn(), poolOptions: vi.fn() }));
+vi.mock("pg", () => ({ Pool: class {
+  constructor(options: unknown) { mocks.poolOptions(options); }
+  query = mocks.query;
+  on() { return this; }
+} }));
 vi.mock("web-push", async (original) => ({ ...await original<typeof import("web-push")>(), sendNotification: mocks.send }));
 
 const id = "b5144a87-171f-4171-a477-d9165d65036d";
@@ -39,6 +43,19 @@ describe("Web Push sender", () => {
     expect(getPushConfiguration()?.publicKey).toBe(keys.publicKey);
     vi.stubEnv("VAPID_PRIVATE_KEY", generateVAPIDKeys().privateKey);
     expect(getPushConfiguration()).toBeNull();
+  });
+
+  it("keeps TLS certificate and hostname verification with the configured Supabase CA", async () => {
+    vi.stubEnv("PUSH_DATABASE_CA", "test certificate");
+    vi.stubEnv("PUSH_DATABASE_URL", "postgres://pool.example/postgres?sslmode=verify-full&application_name=push");
+    mocks.query.mockResolvedValueOnce({ rows: [] });
+
+    await deliverQueuedPush(id);
+
+    expect(mocks.poolOptions).toHaveBeenCalledWith(expect.objectContaining({
+      connectionString: "postgres://pool.example/postgres?application_name=push",
+      ssl: { ca: "test certificate", rejectUnauthorized: true },
+    }));
   });
 
   it.each([[404, "expired"], [410, "expired"], [429, "retry"], [503, "retry"], [403, "failed"]])(
